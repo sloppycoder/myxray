@@ -42,9 +42,9 @@
   //      then run: uv run pywrangler deploy
   //
   // You may keep "workers_dev": true as well -- both URLs can be live at once.
-  // "routes": [
-  //   { "pattern": "xsubs.vino9.net/*", "zone_name": "vino9.net" }
-  // ],
+  "routes": [
+    { "pattern": "xsubs.vino9.net/*", "zone_name": "vino9.net" }
+  ],
 
   // --- Secrets (do NOT put these here; set them with `pywrangler secret put`) ---
   //   AWS_ACCESS_KEY_ID
