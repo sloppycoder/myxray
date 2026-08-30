@@ -14,7 +14,7 @@ from urllib.parse import urlencode, quote
 # Xray (VLESS + REALITY) parameters common to every server                     #
 # --------------------------------------------------------------------------- #
 XRAY_PORT = 443
-SNI = "www.akamai.com"
+SNI = "www.lovelive-anime.jp"
 FINGERPRINT = "chrome"
 
 

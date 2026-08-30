@@ -97,7 +97,7 @@ SG_NAME = "xray-sg"       # AWS forbids security-group names starting with "sg-"
 # REALITY / VLESS params baked into the server config. These MUST match the
 # client-side values in src/config.py (SNI, XRAY_PORT) and the "flow" in
 # build_share_url() there, or the generated share URL won't connect.
-SNI = "www.akamai.com"
+SNI = "www.lovelive-anime.jp"
 PORT = 443
 FLOW = "xtls-rprx-vision"
 
