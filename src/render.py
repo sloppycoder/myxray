@@ -95,7 +95,10 @@ def qr_start_page(title: str = "xray") -> str:
     fetch(base, {{ cache: "no-store" }})
       .then(function (res) {{
         if (res.ok) {{ window.location.reload(); return; }}
-        if (res.status === 404) {{ setTimeout(function () {{ poll(deadline); }}, POLL_MS); return; }}
+        if (res.status === 404) {{
+          setTimeout(function () {{ poll(deadline); }}, POLL_MS);
+          return;
+        }}
         fail("Server error (" + res.status + ").");
       }})
       .catch(function () {{ setTimeout(function () {{ poll(deadline); }}, POLL_MS); }});

@@ -11,4 +11,45 @@ dependencies = ["segno"]
 [dependency-groups]
 # workers-py provides the `pywrangler` CLI; workers-runtime-sdk provides the
 # Workers runtime type stubs used by `pywrangler types` / editor autocomplete.
-dev = ["workers-py", "workers-runtime-sdk"]
+dev = ["workers-py", "workers-runtime-sdk", "ruff>=0.16.0", "ty>=0.0.63", "pre-commit==4.0.1"]
+
+# see ruff configuration options at
+# https://docs.astral.sh/ruff/configuration/
+
+[tool.ruff]
+line-length = 98
+indent-width = 4
+exclude = [
+    ".git",
+    "__pycache__",
+    "venv",
+    ".venv",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "W",
+    "C",
+    "I",
+    "A",
+] # Enable checks for PEP8, imports, and other standard rules
+ignore = ["E203", "E266"]
+
+[tool.ty]
+
+[tool.ty.src]
+include = [
+    "src",
+    "scripts",
+]
+# scripts/xray.py declares its own deps via PEP 723 (uv run --script), which
+# live in an isolated per-script env, not this project's .venv.
+exclude-scripts = true
+
+[tool.ty.rules]
+unused-ignore-comment = "warn"
+possibly-missing-import = "error"
+redundant-cast = "ignore"
+unresolved-import = "error"

@@ -10,7 +10,7 @@ import asyncio
 import xml.etree.ElementTree as ET
 from urllib.parse import urlencode
 
-from js import fetch, Object
+from js import Object, fetch  # ty: ignore[unresolved-import]  # Workers runtime global, no stub
 from pyodide.ffi import to_js
 
 from sigv4 import sign_request

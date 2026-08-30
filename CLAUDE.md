@@ -92,7 +92,8 @@ All responses are sent `Cache-Control: no-store` (the IP changes on VM reboot).
 
 ```
 myxray/
-├── pyproject.toml      # deps: segno (runtime), workers-py (dev)
+├── pyproject.toml      # deps: segno (runtime); workers-py, ruff, ty, pre-commit (dev)
+├── .pre-commit-config.yaml  # ruff-check/format + ty, run via `pre-commit`
 ├── wrangler.jsonc      # Worker config (python_workers flag, name, entry)
 ├── src/
 │   ├── entry.py        # WorkerEntrypoint: request handling + orchestration
@@ -103,7 +104,8 @@ myxray/
 ├── scripts/
 │   ├── aws_role.sh         # create/verify the xray-ops IAM user + policy
 │   ├── xray.py             # manage Xray VMs: new/status/start/stop/delete (PEP 723)
-│   └── local_lookup.py     # local EC2-lookup harness (no Workers runtime)
+│   ├── local_lookup.py     # local EC2-lookup harness (no Workers runtime)
+│   └── ping.py             # TCP-latency probe to help pick a region for `xray.py new`
 └── CLAUDE.md
 ```
 
@@ -252,6 +254,15 @@ uv run pywrangler types
 
 # Tail live logs from the deployed Worker
 uv run pywrangler tail
+
+# Lint / format / type-check
+uv run ruff check .              # lint (add --fix to auto-fix)
+uv run ruff format .             # format
+uv run ty check .                # type-check (src/ + scripts/, PEP 723 scripts excluded)
+
+# Run the same checks as a pre-commit hook (one-time setup, then automatic on `git commit`)
+uv run pre-commit install
+uv run pre-commit run --all-files
 ```
 
 After `uv run pywrangler deploy`, the Worker is reachable at

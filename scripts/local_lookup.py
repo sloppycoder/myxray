@@ -11,6 +11,7 @@ Usage:
     python3 scripts/local_lookup.py                 # us-west-2, tag Name=xray
     REGION=ap-northeast-1 XRAY_TAG=xray python3 scripts/local_lookup.py
 """
+
 import os
 import sys
 import urllib.error
@@ -22,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from sigv4 import sign_request  # the real Worker signing code
+from sigv4 import sign_request  # noqa: E402 -- the real Worker signing code, path patched above
 
 API_VERSION = "2016-11-15"
 

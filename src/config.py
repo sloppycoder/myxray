@@ -8,7 +8,7 @@ scripts/xray.py; entry.py reads them. The connection parameters
 common to every server live in build_share_url() below.
 """
 
-from urllib.parse import urlencode, quote
+from urllib.parse import quote, urlencode
 
 # --------------------------------------------------------------------------- #
 # Xray (VLESS + REALITY) parameters common to every server                     #

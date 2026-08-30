@@ -15,10 +15,10 @@ Path-based routing (the PIN selects a server profile from the XRAY_KV namespace)
 import json
 from urllib.parse import urlparse
 
-from workers import WorkerEntrypoint, Response
+from workers import Response, WorkerEntrypoint
 
+from aws_ec2 import Ec2Error, describe_xray, resolve_xray_ip, start_instance
 from config import build_share_url
-from aws_ec2 import describe_xray, start_instance, resolve_xray_ip, Ec2Error
 from render import qr_running_page, qr_start_page
 
 # The resolved IP changes whenever the VM reboots, so responses must never be
@@ -27,7 +27,9 @@ NO_CACHE = "no-store, no-cache, must-revalidate, max-age=0"
 
 
 def _error(message: str, status: int) -> Response:
-    return Response.json({"error": message}, status=status, headers={"cache-control": NO_CACHE})
+    return Response.from_json(
+        {"error": message}, status=status, headers={"cache-control": NO_CACHE}
+    )
 
 
 def _env_str(env, name: str) -> str | None:
@@ -39,25 +41,33 @@ def _env_str(env, name: str) -> str | None:
     return str(value) if value else None
 
 
+def _parse_route(path: str, method: str) -> tuple[str, str] | Response:
+    """Validate `/<pin>` or `/<pin>/<action>` + its HTTP method.
+
+    Returns (pin, action) on success, or an error Response.
+    """
+    segments = [s for s in path.split("/") if s]
+    if not segments:
+        return _error("missing pin in path: use /<pin>", 400)
+    if len(segments) > 2:
+        return _error("not found", 404)
+    pin = segments[0]
+    action = segments[1] if len(segments) == 2 else "url"
+    if action not in ("url", "qr", "boot"):
+        return _error(f"unknown action '{action}'; valid: qr, boot", 404)
+    expected = "POST" if action == "boot" else "GET"
+    if method != expected:
+        return _error(f"method {method} not allowed on this route", 405)
+    return pin, action
+
+
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlparse(request.url).path
-        segments = [s for s in path.split("/") if s]
-
-        # Route: /<pin> or /<pin>/<action>. Anything else is unroutable.
-        if not segments:
-            return _error("missing pin in path: use /<pin>", 400)
-        if len(segments) > 2:
-            return _error("not found", 404)
-        pin = segments[0]
-        action = segments[1] if len(segments) == 2 else "url"
-        if action not in ("url", "qr", "boot"):
-            return _error(f"unknown action '{action}'; valid: qr, boot", 404)
-
-        method = request.method.upper()
-        expected = "POST" if action == "boot" else "GET"
-        if method != expected:
-            return _error(f"method {method} not allowed on this route", 405)
+        routed = _parse_route(path, request.method.upper())
+        if isinstance(routed, Response):
+            return routed
+        pin, action = routed
 
         # Resolve the PIN's server profile (single KV read).
         raw = await self.env.XRAY_KV.get(f"pin:{pin}")
@@ -123,12 +133,14 @@ class Default(WorkerEntrypoint):
             return _error("no 'xray' VM found in this region", 404)
         state = info["state"]
         if state == "running":
-            return Response.json({"state": "running"}, headers={"cache-control": NO_CACHE})
+            return Response.from_json({"state": "running"}, headers={"cache-control": NO_CACHE})
         if state == "stopped":
             await start_instance(region, creds, info["id"])
-            return Response.json({"state": "pending"}, status=202, headers={"cache-control": NO_CACHE})
+            state = "pending"
         # pending (already booting) or stopping (must finish before it can start).
-        return Response.json({"state": state}, status=202, headers={"cache-control": NO_CACHE})
+        return Response.from_json(
+            {"state": state}, status=202, headers={"cache-control": NO_CACHE}
+        )
 
 
 def _html(body: str) -> Response:

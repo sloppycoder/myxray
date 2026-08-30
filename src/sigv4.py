@@ -77,9 +77,7 @@ def sign_request(
     )
 
     signing_key = _signing_key(secret_key, datestamp, region, service)
-    signature = hmac.new(
-        signing_key, string_to_sign.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
+    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
 
     authorization = (
         f"{ALGORITHM} Credential={access_key}/{credential_scope}, "

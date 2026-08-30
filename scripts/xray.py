@@ -38,6 +38,7 @@ Run with uv:
 NOTE: tune render_xray_config() if your server template differs. The REALITY /
 VLESS params below (SNI, PORT, FLOW) MUST match src/config.py.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -90,9 +91,9 @@ XRAY_NAME_TAG = "xray"
 
 # Fixed provisioning defaults (previously CLI flags). Not worth a knob — change
 # them here on the rare occasion you need to.
-ARCH = "arm64"            # arm64 -> t4g.micro (cheapest); x86_64 -> t3.micro
+ARCH = "arm64"  # arm64 -> t4g.micro (cheapest); x86_64 -> t3.micro
 INSTANCE_TYPE = "t4g.micro"
-SG_NAME = "xray-sg"       # AWS forbids security-group names starting with "sg-"
+SG_NAME = "xray-sg"  # AWS forbids security-group names starting with "sg-"
 
 # REALITY / VLESS params baked into the server config. These MUST match the
 # client-side values in src/config.py (SNI, XRAY_PORT) and the "flow" in
@@ -130,13 +131,16 @@ def gen_reality_keypair() -> tuple[str, str]:
     """A REALITY x25519 keypair as (private, public), base64url without padding
     — identical to `xray x25519`."""
     priv = X25519PrivateKey.generate()
-    raw_priv = priv.private_bytes(serialization.Encoding.Raw,
-                                  serialization.PrivateFormat.Raw,
-                                  serialization.NoEncryption())
-    raw_pub = priv.public_key().public_bytes(serialization.Encoding.Raw,
-                                             serialization.PublicFormat.Raw)
+    raw_priv = priv.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    raw_pub = priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+
     def b64u(b: bytes) -> str:
         return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
     return b64u(raw_priv), b64u(raw_pub)
 
 
@@ -145,8 +149,10 @@ def select_key_pair(ec2) -> str:
     Aborts if none exists (create one, and keep its .pem, before provisioning)."""
     kps = ec2.describe_key_pairs().get("KeyPairs", [])
     if not kps:
-        die("no EC2 key pair exists in this region — create one (and keep its "
-            ".pem) before provisioning")
+        die(
+            "no EC2 key pair exists in this region — create one (and keep its "
+            ".pem) before provisioning"
+        )
     chosen = kps[0]["KeyName"]
     log(f"using first available key pair: {chosen}")
     return chosen
@@ -155,8 +161,9 @@ def select_key_pair(ec2) -> str:
 # --------------------------------------------------------------------------- #
 # config.json template (TUNE for your server)                                  #
 # --------------------------------------------------------------------------- #
-def render_xray_config(uuid: str, private_key: str, short_id: str,
-                       sni: str, port: int, flow: str) -> str:
+def render_xray_config(
+    uuid: str, private_key: str, short_id: str, sni: str, port: int, flow: str
+) -> str:
     server_names = [sni]
     parts = sni.split(".")
     if len(parts) > 2:
@@ -219,7 +226,8 @@ apt-get update -qq
 apt-get install -y -qq curl ca-certificates
 bash -c "$(curl -fsSL {XRAY_INSTALL_URL})" @ install
 install -d -m 0750 {XRAY_LOG_DIR}
-U=$(systemctl show -p User --value xray 2>/dev/null); G=$(systemctl show -p Group --value xray 2>/dev/null)
+U=$(systemctl show -p User --value xray 2>/dev/null)
+G=$(systemctl show -p Group --value xray 2>/dev/null)
 chown "${{U:-nobody}}:${{G:-nogroup}}" {XRAY_LOG_DIR}
 cat > {XRAY_CONFIG_PATH} <<'XRAYCONF'
 {config_json}
@@ -245,11 +253,15 @@ def connect_aws(region: str):
 def existing_xray(ec2):
     """The one Name=xray instance in this region (any non-terminated state), or
     None."""
-    r = ec2.describe_instances(Filters=[
-        {"Name": "tag:Name", "Values": [XRAY_NAME_TAG]},
-        {"Name": "instance-state-name",
-         "Values": ["pending", "running", "stopping", "stopped"]},
-    ])
+    r = ec2.describe_instances(
+        Filters=[
+            {"Name": "tag:Name", "Values": [XRAY_NAME_TAG]},
+            {
+                "Name": "instance-state-name",
+                "Values": ["pending", "running", "stopping", "stopped"],
+            },
+        ]
+    )
     for res in r["Reservations"]:
         for inst in res["Instances"]:
             return inst
@@ -263,9 +275,11 @@ def find_internet_facing_subnet(ec2):
     subnets = ec2.describe_subnets()["Subnets"]
 
     def rt_is_public(rt):
-        return any(r.get("DestinationCidrBlock") == "0.0.0.0/0"
-                   and str(r.get("GatewayId", "")).startswith("igw-")
-                   for r in rt.get("Routes", []))
+        return any(
+            r.get("DestinationCidrBlock") == "0.0.0.0/0"
+            and str(r.get("GatewayId", "")).startswith("igw-")
+            for r in rt.get("Routes", [])
+        )
 
     explicit, public, main_public_vpcs = set(), set(), set()
     for rt in rtbs:
@@ -288,12 +302,15 @@ def find_internet_facing_subnet(ec2):
     return chosen, by_id[chosen]["VpcId"]
 
 
-def ensure_security_group(ec2, vpc_id: str, sg_name: str, port: int,
-                          ssh_cidr: str, dry_run: bool) -> str:
-    groups = ec2.describe_security_groups(Filters=[
-        {"Name": "group-name", "Values": [sg_name]},
-        {"Name": "vpc-id", "Values": [vpc_id]},
-    ])["SecurityGroups"]
+def ensure_security_group(
+    ec2, vpc_id: str, sg_name: str, port: int, ssh_cidr: str, dry_run: bool
+) -> str:
+    groups = ec2.describe_security_groups(
+        Filters=[
+            {"Name": "group-name", "Values": [sg_name]},
+            {"Name": "vpc-id", "Values": [vpc_id]},
+        ]
+    )["SecurityGroups"]
     if groups:
         sg_id = groups[0]["GroupId"]
         log(f"security group {sg_name} exists: {sg_id}")
@@ -302,10 +319,18 @@ def ensure_security_group(ec2, vpc_id: str, sg_name: str, port: int,
             log(f"[dry-run] would create security group {sg_name} in {vpc_id}")
             return "sg-DRYRUN"
         sg_id = ec2.create_security_group(
-            GroupName=sg_name, Description="Xray server (myxray)", VpcId=vpc_id,
-            TagSpecifications=[{"ResourceType": "security-group",
-                                "Tags": [{"Key": "Name", "Value": sg_name},
-                                         {"Key": "app", "Value": "myxray"}]}],
+            GroupName=sg_name,
+            Description="Xray server (myxray)",
+            VpcId=vpc_id,
+            TagSpecifications=[
+                {
+                    "ResourceType": "security-group",
+                    "Tags": [
+                        {"Key": "Name", "Value": sg_name},
+                        {"Key": "app", "Value": "myxray"},
+                    ],
+                }
+            ],
         )["GroupId"]
         log(f"created security group {sg_name}: {sg_id}")
 
@@ -318,10 +343,17 @@ def ensure_security_group(ec2, vpc_id: str, sg_name: str, port: int,
             log(f"[dry-run] would allow {desc} tcp/{p} from {cidr}")
             continue
         try:
-            ec2.authorize_security_group_ingress(GroupId=sg_id, IpPermissions=[{
-                "IpProtocol": "tcp", "FromPort": p, "ToPort": p,
-                "IpRanges": [{"CidrIp": cidr, "Description": f"myxray {desc}"}],
-            }])
+            ec2.authorize_security_group_ingress(
+                GroupId=sg_id,
+                IpPermissions=[
+                    {
+                        "IpProtocol": "tcp",
+                        "FromPort": p,
+                        "ToPort": p,
+                        "IpRanges": [{"CidrIp": cidr, "Description": f"myxray {desc}"}],
+                    }
+                ],
+            )
             log(f"allowed {desc} tcp/{p} from {cidr}")
         except ClientError as e:
             if e.response["Error"]["Code"] == "InvalidPermission.Duplicate":
@@ -334,13 +366,16 @@ def ensure_security_group(ec2, vpc_id: str, sg_name: str, port: int,
 def latest_debian_ami(ec2, arch: str) -> str:
     deb_arch = {"arm64": "arm64", "x86_64": "amd64"}[arch]
     for rel in DEBIAN_RELEASES:
-        imgs = ec2.describe_images(Owners=[DEBIAN_OWNER], Filters=[
-            {"Name": "name", "Values": [f"debian-{rel}-{deb_arch}-*"]},
-            {"Name": "state", "Values": ["available"]},
-            {"Name": "architecture", "Values": [arch]},
-            {"Name": "root-device-type", "Values": ["ebs"]},
-            {"Name": "virtualization-type", "Values": ["hvm"]},
-        ])["Images"]
+        imgs = ec2.describe_images(
+            Owners=[DEBIAN_OWNER],
+            Filters=[
+                {"Name": "name", "Values": [f"debian-{rel}-{deb_arch}-*"]},
+                {"Name": "state", "Values": ["available"]},
+                {"Name": "architecture", "Values": [arch]},
+                {"Name": "root-device-type", "Values": ["ebs"]},
+                {"Name": "virtualization-type", "Values": ["hvm"]},
+            ],
+        )["Images"]
         imgs = [i for i in imgs if "backports" not in i["Name"]]
         if imgs:
             newest = max(imgs, key=lambda i: i["CreationDate"])
@@ -355,8 +390,11 @@ def latest_debian_ami(ec2, arch: str) -> str:
 def _wrangler_kv(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     """Run `pywrangler kv <args>` from the repo root, capturing output."""
     return subprocess.run(
-        WRANGLER + ["kv", *args], cwd=REPO_ROOT,
-        check=check, capture_output=True, text=True,
+        WRANGLER + ["kv", *args],
+        cwd=REPO_ROOT,
+        check=check,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -379,8 +417,7 @@ def kv_reachable() -> bool:
     global _KV_OK
     if _KV_OK is None:
         try:
-            res = _wrangler_kv("key", "list", "--binding", KV_BINDING, "--remote",
-                               check=False)
+            res = _wrangler_kv("key", "list", "--binding", KV_BINDING, "--remote", check=False)
             _KV_OK = res.returncode == 0
             if not _KV_OK:
                 log("KV not reachable (wrangler error) — continuing AWS-only.")
@@ -394,14 +431,18 @@ def kv_list_pins() -> set[str]:
     """All PINs currently registered in the XRAY_KV namespace."""
     out = _wrangler_kv("key", "list", "--binding", KV_BINDING, "--remote").stdout
     keys = _wrangler_json(out) or []
-    return {k["name"][len(KV_KEY_PREFIX):] for k in keys
-            if k.get("name", "").startswith(KV_KEY_PREFIX)}
+    return {
+        k["name"][len(KV_KEY_PREFIX) :]
+        for k in keys
+        if k.get("name", "").startswith(KV_KEY_PREFIX)
+    }
 
 
 def kv_get_profile(pin: str) -> dict | None:
     """The profile stored at pin:<pin>, or None if the key is absent."""
-    res = _wrangler_kv("key", "get", "--binding", KV_BINDING, "--remote",
-                       f"{KV_KEY_PREFIX}{pin}", check=False)
+    res = _wrangler_kv(
+        "key", "get", "--binding", KV_BINDING, "--remote", f"{KV_KEY_PREFIX}{pin}", check=False
+    )
     if res.returncode != 0:
         return None
     prof = _wrangler_json(res.stdout)
@@ -410,14 +451,20 @@ def kv_get_profile(pin: str) -> dict | None:
 
 def kv_put_profile(pin: str, profile: dict) -> None:
     """Write profile to pin:<pin> in the XRAY_KV namespace."""
-    _wrangler_kv("key", "put", "--binding", KV_BINDING, "--remote",
-                 f"{KV_KEY_PREFIX}{pin}", json.dumps(profile))
+    _wrangler_kv(
+        "key",
+        "put",
+        "--binding",
+        KV_BINDING,
+        "--remote",
+        f"{KV_KEY_PREFIX}{pin}",
+        json.dumps(profile),
+    )
 
 
 def kv_delete_profile(pin: str) -> None:
     """Delete pin:<pin> from the XRAY_KV namespace."""
-    _wrangler_kv("key", "delete", "--binding", KV_BINDING, "--remote",
-                 f"{KV_KEY_PREFIX}{pin}")
+    _wrangler_kv("key", "delete", "--binding", KV_BINDING, "--remote", f"{KV_KEY_PREFIX}{pin}")
 
 
 def pin_for_region(region: str) -> str | None:
@@ -462,8 +509,10 @@ def resolve_target(args) -> tuple[str, str | None]:
 
     if args.pin:
         if not kv_reachable():
-            die("--pin selection needs Cloudflare KV, which is unreachable — "
-                "select with --region instead.")
+            die(
+                "--pin selection needs Cloudflare KV, which is unreachable — "
+                "select with --region instead."
+            )
         prof = kv_get_profile(args.pin)
         if not prof:
             die(f"no KV profile for pin {args.pin}")
@@ -471,8 +520,10 @@ def resolve_target(args) -> tuple[str, str | None]:
 
     # args.name
     if not kv_reachable():
-        die("--name selection needs Cloudflare KV, which is unreachable — "
-            "select with --region instead.")
+        die(
+            "--name selection needs Cloudflare KV, which is unreachable — "
+            "select with --region instead."
+        )
     matches = []
     for pin in kv_list_pins():
         prof = kv_get_profile(pin)
@@ -481,8 +532,10 @@ def resolve_target(args) -> tuple[str, str | None]:
     if not matches:
         die(f"no server named {args.name!r} in KV")
     if len(matches) > 1:
-        die(f"name {args.name!r} matches multiple pins {[p for _, p in matches]} "
-            f"— select with --pin")
+        die(
+            f"name {args.name!r} matches multiple pins {[p for _, p in matches]} "
+            f"— select with --pin"
+        )
     return matches[0]
 
 
@@ -503,14 +556,63 @@ def qr_url(pin: str) -> str:
 # --------------------------------------------------------------------------- #
 # Commands                                                                     #
 # --------------------------------------------------------------------------- #
+def _resolve_new_pin(kv_ok: bool, existing: set, args) -> str:
+    """Enforce a unique display name + PIN (when KV is reachable) and pick a PIN."""
+    if kv_ok:
+        for epin in existing:
+            prof = kv_get_profile(epin)
+            if prof and prof.get("name") == args.name:
+                die(
+                    f"name {args.name!r} is already used by pin {epin} — display "
+                    f"names must be unique."
+                )
+        if args.pin and args.pin in existing:
+            die(f"pin {args.pin} is already in use — choose another or omit --pin.")
+    elif args.pin:
+        log("note: KV unreachable — cannot verify the PIN is unique.")
+    return args.pin or generate_pin(existing)
+
+
+def _confirm_launch_or_die(args, region: str) -> None:
+    if args.yes:
+        return
+    prompt = f"Launch {INSTANCE_TYPE} ({ARCH}) in {region} as Name={XRAY_NAME_TAG}? [y/N] "
+    ans = input(prompt)
+    if ans.strip().lower() not in ("y", "yes"):
+        die("aborted by user")
+
+
+def _print_new_summary(
+    kv_ok: bool, pin: str, args, iid: str, ip: str | None, region: str, profile: dict
+) -> None:
+    print("\n" + "=" * 76)
+    print(f"DONE — instance {iid} launched at {ip}  (pin {pin}, {args.name}, {region}).")
+    print(f"  uuid={profile['uuid']}")
+    print(f"  pbk={profile['pbk']}  sid={profile['sid']}")
+    if kv_ok:
+        print("\nNEXT STEPS: profile is in KV (no redeploy). Verify once Xray is up")
+        print("  (~1-2 min after boot; allow a few s for KV to propagate):")
+        print(f"       curl '{client_url(pin)}'                # subscription URL")
+        print(f"       open '{qr_url(pin)}'   # QR page (scan from the client)")
+    else:
+        print("\nNEXT STEPS: KV was UNREACHABLE — no client profile was written, so the")
+        print("  Worker can't serve this server yet. Add the profile when you have")
+        print("  Cloudflare access:")
+        print(f"       uv run pywrangler kv key put --binding {KV_BINDING} --remote \\")
+        print(f"         {KV_KEY_PREFIX}{pin} '{json.dumps(profile)}'")
+    print("=" * 76)
+
+
 def cmd_new(args) -> None:
     region = apply_city_alias(args.region)
     ec2 = connect_aws(region)
 
     log(f"region {region}: checking for an existing VM tagged Name={XRAY_NAME_TAG} ...")
     if existing_xray(ec2):
-        die(f"a VM tagged Name={XRAY_NAME_TAG} already exists in {region} — one per "
-            f"region. Use `status`, `start`, or `delete` instead.")
+        die(
+            f"a VM tagged Name={XRAY_NAME_TAG} already exists in {region} — one per "
+            f"region. Use `status`, `start`, or `delete` instead."
+        )
     log("none found.")
 
     key_name = select_key_pair(ec2)
@@ -518,17 +620,7 @@ def cmd_new(args) -> None:
     # KV is optional. When reachable, enforce unique names + a free PIN.
     kv_ok = kv_reachable()
     existing = kv_list_pins() if kv_ok else set()
-    if kv_ok:
-        for epin in existing:
-            prof = kv_get_profile(epin)
-            if prof and prof.get("name") == args.name:
-                die(f"name {args.name!r} is already used by pin {epin} — display "
-                    f"names must be unique.")
-        if args.pin and args.pin in existing:
-            die(f"pin {args.pin} is already in use — choose another or omit --pin.")
-    elif args.pin:
-        log("note: KV unreachable — cannot verify the PIN is unique.")
-    pin = args.pin or generate_pin(existing)
+    pin = _resolve_new_pin(kv_ok, existing, args)
     log(f"pin: {pin}")
 
     subnet_id, vpc_id = find_internet_facing_subnet(ec2)
@@ -538,17 +630,16 @@ def cmd_new(args) -> None:
 
     if args.dry_run:
         log("[dry-run] would launch:")
-        print(f"    pin={pin} name={args.name} ami={ami} type={INSTANCE_TYPE} key={key_name} "
-              f"subnet={subnet_id} sg={sg_id} tag Name={XRAY_NAME_TAG}")
+        print(
+            f"    pin={pin} name={args.name} ami={ami} type={INSTANCE_TYPE} key={key_name} "
+            f"subnet={subnet_id} sg={sg_id} tag Name={XRAY_NAME_TAG}"
+        )
         if not kv_ok:
             log("[dry-run] KV unreachable — no profile would be written.")
         log("[dry-run] stopping before any VM is launched.")
         return
 
-    if not args.yes:
-        ans = input(f"Launch {INSTANCE_TYPE} ({ARCH}) in {region} as Name={XRAY_NAME_TAG}? [y/N] ")
-        if ans.strip().lower() not in ("y", "yes"):
-            die("aborted by user")
+    _confirm_launch_or_die(args, region)
 
     # generate the server's secrets locally
     uuid = str(uuidlib.uuid4())
@@ -559,13 +650,30 @@ def cmd_new(args) -> None:
 
     log("launching instance ...")
     inst = ec2.run_instances(
-        ImageId=ami, InstanceType=INSTANCE_TYPE, KeyName=key_name,
-        MinCount=1, MaxCount=1, UserData=user_data,
-        NetworkInterfaces=[{"DeviceIndex": 0, "SubnetId": subnet_id, "Groups": [sg_id],
-                            "AssociatePublicIpAddress": True, "DeleteOnTermination": True}],
-        TagSpecifications=[{"ResourceType": "instance",
-                            "Tags": [{"Key": "Name", "Value": XRAY_NAME_TAG},
-                                     {"Key": "app", "Value": "myxray"}]}],
+        ImageId=ami,
+        InstanceType=INSTANCE_TYPE,
+        KeyName=key_name,
+        MinCount=1,
+        MaxCount=1,
+        UserData=user_data,
+        NetworkInterfaces=[
+            {
+                "DeviceIndex": 0,
+                "SubnetId": subnet_id,
+                "Groups": [sg_id],
+                "AssociatePublicIpAddress": True,
+                "DeleteOnTermination": True,
+            }
+        ],
+        TagSpecifications=[
+            {
+                "ResourceType": "instance",
+                "Tags": [
+                    {"Key": "Name", "Value": XRAY_NAME_TAG},
+                    {"Key": "app", "Value": "myxray"},
+                ],
+            }
+        ],
         MetadataOptions={"HttpTokens": "required"},
     )["Instances"][0]
     iid = inst["InstanceId"]
@@ -576,8 +684,11 @@ def cmd_new(args) -> None:
     log(f"running at {ip}")
 
     profile = {
-        "region": region, "name": args.name,
-        "uuid": uuid, "pbk": public_key, "sid": short_id,
+        "region": region,
+        "name": args.name,
+        "uuid": uuid,
+        "pbk": public_key,
+        "sid": short_id,
     }
     if kv_ok:
         kv_put_profile(pin, profile)
@@ -658,8 +769,10 @@ def cmd_start(args) -> None:
     if pin is None and kv_reachable():
         pin = pin_for_region(region)
     if pin:
-        print(f"\nClient config (fresh IP):\n       curl '{client_url(pin)}'"
-              f"                # subscription URL\n       open '{qr_url(pin)}'   # QR page")
+        print(
+            f"\nClient config (fresh IP):\n       curl '{client_url(pin)}'"
+            f"                # subscription URL\n       open '{qr_url(pin)}'   # QR page"
+        )
 
 
 def cmd_stop(args) -> None:
@@ -685,6 +798,59 @@ def cmd_stop(args) -> None:
     log(f"stopped {iid}.")
 
 
+def _terminate_xray_instance(ec2, inst) -> None:
+    iid = inst["InstanceId"]
+    # termination protection may be on; clear it first (best-effort).
+    try:
+        ec2.modify_instance_attribute(InstanceId=iid, DisableApiTermination={"Value": False})
+    except ClientError as e:
+        log(
+            f"note: could not clear termination protection "
+            f"({e.response['Error']['Code']}); continuing"
+        )
+    log(f"terminating {iid} ...")
+    ec2.terminate_instances(InstanceIds=[iid])
+    ec2.get_waiter("instance_terminated").wait(InstanceIds=[iid])
+    log(f"terminated {iid}.")
+
+
+def _delete_kv_profile_logged(pin: str) -> None:
+    try:
+        kv_delete_profile(pin)
+        log(f"deleted KV {KV_KEY_PREFIX}{pin}")
+    except Exception as exc:
+        log(f"warning: could not delete KV {KV_KEY_PREFIX}{pin} ({exc})")
+
+
+def _log_delete_dry_run(inst, kv_cleanup: bool, pin, region: str) -> None:
+    if inst:
+        log(
+            f"[dry-run] would terminate {inst['InstanceId']} "
+            f"({inst['State']['Name']}) in {region}"
+        )
+    else:
+        log(f"[dry-run] no VM in {region} to terminate")
+    if kv_cleanup:
+        log(f"[dry-run] would delete KV {KV_KEY_PREFIX}{pin}")
+
+
+def _confirm_delete(inst, kv_cleanup: bool, pin, region: str, args) -> bool:
+    """Build the action list and confirm with the user. False = nothing to delete."""
+    actions = []
+    if inst:
+        actions.append(f"terminate {inst['InstanceId']} ({inst['State']['Name']}) in {region}")
+    if kv_cleanup:
+        actions.append(f"delete KV profile pin {pin}")
+    if not actions:
+        log(f"nothing to delete in {region} (no VM, and no KV profile to remove).")
+        return False
+    if not args.yes:
+        ans = input("About to " + " and ".join(actions) + ". Proceed? [y/N] ")
+        if ans.strip().lower() not in ("y", "yes"):
+            die("aborted by user")
+    return True
+
+
 def cmd_delete(args) -> None:
     region, pin = resolve_target(args)
     ec2 = connect_aws(region)
@@ -694,50 +860,19 @@ def cmd_delete(args) -> None:
     kv_cleanup = bool(pin and kv_reachable())
 
     if args.dry_run:
-        if inst:
-            log(f"[dry-run] would terminate {inst['InstanceId']} "
-                f"({inst['State']['Name']}) in {region}")
-        else:
-            log(f"[dry-run] no VM in {region} to terminate")
-        if kv_cleanup:
-            log(f"[dry-run] would delete KV {KV_KEY_PREFIX}{pin}")
+        _log_delete_dry_run(inst, kv_cleanup, pin, region)
         return
 
-    actions = []
-    if inst:
-        actions.append(f"terminate {inst['InstanceId']} ({inst['State']['Name']}) in {region}")
-    if kv_cleanup:
-        actions.append(f"delete KV profile pin {pin}")
-    if not actions:
-        log(f"nothing to delete in {region} (no VM, and no KV profile to remove).")
+    if not _confirm_delete(inst, kv_cleanup, pin, region, args):
         return
-    if not args.yes:
-        ans = input("About to " + " and ".join(actions) + ". Proceed? [y/N] ")
-        if ans.strip().lower() not in ("y", "yes"):
-            die("aborted by user")
 
     if inst:
-        iid = inst["InstanceId"]
-        # termination protection may be on; clear it first (best-effort).
-        try:
-            ec2.modify_instance_attribute(InstanceId=iid,
-                                          DisableApiTermination={"Value": False})
-        except ClientError as e:
-            log(f"note: could not clear termination protection "
-                f"({e.response['Error']['Code']}); continuing")
-        log(f"terminating {iid} ...")
-        ec2.terminate_instances(InstanceIds=[iid])
-        ec2.get_waiter("instance_terminated").wait(InstanceIds=[iid])
-        log(f"terminated {iid}.")
+        _terminate_xray_instance(ec2, inst)
     else:
         log(f"no VM tagged Name={XRAY_NAME_TAG} in {region} (already gone?).")
 
     if kv_cleanup:
-        try:
-            kv_delete_profile(pin)
-            log(f"deleted KV {KV_KEY_PREFIX}{pin}")
-        except Exception as exc:
-            log(f"warning: could not delete KV {KV_KEY_PREFIX}{pin} ({exc})")
+        _delete_kv_profile_logged(pin)
     elif not kv_reachable():
         log("KV unreachable — no client profile removed (remove it later if one exists).")
 
@@ -759,17 +894,14 @@ def cmd_export(args) -> None:
         print(text)
 
 
-def cmd_import(args) -> None:
-    """Write profiles from a JSON object { "<pin>": {profile}, ... } back to KV
-    (upsert). With --prune, also delete KV pins absent from the file."""
-    if not kv_reachable():
-        die("import needs Cloudflare KV, which is unreachable.")
+def _load_import_profiles(infile: str) -> dict:
+    """Load + validate the JSON object mapping PIN -> profile from `infile`."""
     try:
-        data = json.loads(Path(args.infile).read_text())
+        data = json.loads(Path(infile).read_text())
     except FileNotFoundError:
-        die(f"{args.infile}: no such file")
+        die(f"{infile}: no such file")
     except json.JSONDecodeError as e:
-        die(f"{args.infile}: invalid JSON ({e})")
+        die(f"{infile}: invalid JSON ({e})")
     if not isinstance(data, dict):
         die("expected a JSON object mapping PIN -> profile (see `export`).")
 
@@ -779,15 +911,14 @@ def cmd_import(args) -> None:
         missing = [k for k in REQUIRED_PROFILE_KEYS if k not in prof]
         if missing:
             die(f"pin {pin}: profile is missing required key(s) {missing}")
+    return data
 
-    current = kv_list_pins()
-    incoming = set(data)
-    adds = sorted(incoming - current)
-    updates = sorted(incoming & current)
-    prune = sorted(current - incoming) if args.prune else []
 
-    log(f"{len(adds)} new, {len(updates)} updated"
-        + (f", {len(prune)} to prune" if args.prune else ""))
+def _log_import_plan(data: dict, adds: list, updates: list, prune: list, do_prune: bool) -> None:
+    log(
+        f"{len(adds)} new, {len(updates)} updated"
+        + (f", {len(prune)} to prune" if do_prune else "")
+    )
     for p in adds:
         log(f"  + pin {p} ({data[p].get('name', '')})")
     for p in updates:
@@ -795,24 +926,48 @@ def cmd_import(args) -> None:
     for p in prune:
         log(f"  - pin {p}")
 
+
+def _confirm_import(incoming: set, prune: list, args) -> bool:
+    """Build the confirmation prompt. False = nothing to do."""
+    if not incoming and not prune:
+        log("nothing to import.")
+        return False
+    if not args.yes:
+        ans = input(
+            f"Write {len(incoming)} profile(s) to KV"
+            + (f" and delete {len(prune)}" if prune else "")
+            + "? [y/N] "
+        )
+        if ans.strip().lower() not in ("y", "yes"):
+            die("aborted by user")
+    return True
+
+
+def cmd_import(args) -> None:
+    """Write profiles from a JSON object { "<pin>": {profile}, ... } back to KV
+    (upsert). With --prune, also delete KV pins absent from the file."""
+    if not kv_reachable():
+        die("import needs Cloudflare KV, which is unreachable.")
+    data = _load_import_profiles(args.infile)
+
+    current = kv_list_pins()
+    incoming = set(data)
+    adds = sorted(incoming - current)
+    updates = sorted(incoming & current)
+    prune = sorted(current - incoming) if args.prune else []
+    _log_import_plan(data, adds, updates, prune, args.prune)
+
     if args.dry_run:
         log("[dry-run] no KV writes.")
         return
-    if not incoming and not prune:
-        log("nothing to import.")
+    if not _confirm_import(incoming, prune, args):
         return
-    if not args.yes:
-        ans = input(f"Write {len(incoming)} profile(s) to KV"
-                    + (f" and delete {len(prune)}" if prune else "") + "? [y/N] ")
-        if ans.strip().lower() not in ("y", "yes"):
-            die("aborted by user")
 
     for pin in sorted(incoming):
         kv_put_profile(pin, data[pin])
     for pin in prune:
         kv_delete_profile(pin)
-    log(f"done — {len(incoming)} written"
-        + (f", {len(prune)} deleted" if prune else "") + ".")
+    log(f"done — {len(incoming)} written" + (f", {len(prune)} deleted" if prune else "") + ".")
 
 
 # --------------------------------------------------------------------------- #
@@ -831,17 +986,27 @@ def main() -> None:
     p = argparse.ArgumentParser(
         prog="xray.py",
         description="Manage Xray servers on AWS. KV is optional: --region works "
-                    "without Cloudflare; --name/--pin need KV.")
+        "without Cloudflare; --name/--pin need KV.",
+    )
     sub = p.add_subparsers(dest="op", required=True, metavar="<op>")
 
     sp = sub.add_parser("new", help="provision a new VM (one per region) + KV profile")
-    sp.add_argument("--region", required=True,
-                    help="AWS region id, or a city alias: " + ", ".join(CITY_REGIONS))
+    sp.add_argument(
+        "--region",
+        required=True,
+        help="AWS region id, or a city alias: " + ", ".join(CITY_REGIONS),
+    )
     sp.add_argument("--name", required=True, help="display name (e.g. US), shown after '#'")
-    sp.add_argument("--pin", default=None,
-                    help="PIN clients use to select this server (default: random 5-digit)")
-    sp.add_argument("--ssh-cidr", default="0.0.0.0/0",
-                    help="CIDR allowed to SSH on port 22 (default: 0.0.0.0/0 = anywhere)")
+    sp.add_argument(
+        "--pin",
+        default=None,
+        help="PIN clients use to select this server (default: random 5-digit)",
+    )
+    sp.add_argument(
+        "--ssh-cidr",
+        default="0.0.0.0/0",
+        help="CIDR allowed to SSH on port 22 (default: 0.0.0.0/0 = anywhere)",
+    )
     sp.add_argument("--dry-run", action="store_true", help="checks only; no mutations")
     sp.add_argument("--yes", action="store_true", help="skip the launch confirmation")
     sp.set_defaults(func=cmd_new)
@@ -871,10 +1036,13 @@ def main() -> None:
     sp.set_defaults(func=cmd_export)
 
     sp = sub.add_parser("import", help="write profiles from a JSON file back into KV (upsert)")
-    sp.add_argument("--in", dest="infile", required=True,
-                    help="JSON file mapping PIN -> profile (from `export`)")
-    sp.add_argument("--prune", action="store_true",
-                    help="delete KV pins NOT present in the file")
+    sp.add_argument(
+        "--in",
+        dest="infile",
+        required=True,
+        help="JSON file mapping PIN -> profile (from `export`)",
+    )
+    sp.add_argument("--prune", action="store_true", help="delete KV pins NOT present in the file")
     sp.add_argument("--dry-run", action="store_true", help="show changes; no writes")
     sp.add_argument("--yes", action="store_true", help="skip the confirmation")
     sp.set_defaults(func=cmd_import)
