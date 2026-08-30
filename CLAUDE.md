@@ -15,11 +15,11 @@ the `workers-py` package).
 > that says to branch before editing or committing. (Committing and pushing
 > still happen only when the user asks.)
 
-> **Status (2026-06-24):** Worker `xsubs` deployed at
+> **Status (2026-08-30):** Worker `xsubs` deployed at
 > `https://xsubs.<your-subdomain>.workers.dev` (no custom domain). Per-server profiles
 > live in a **Cloudflare KV namespace** (binding `XRAY_KV`), one JSON value per
-> `pin:<PIN>` key. No servers are currently provisioned — create one with
-> `scripts/xray.py new` (see "Create a new Xray server").
+> `pin:<PIN>` key. One server is currently provisioned (Tokyo) — create more
+> with `scripts/xray.py new` (see "Create a new Xray server").
 
 ---
 
@@ -42,7 +42,7 @@ name. Unknown PINs are rejected with `403`.
 
 | Route | What it does |
 |-------|--------------|
-| `GET /<pin>` | **Subscription / plain-URL endpoint.** Resolves the `Name=xray` VM in the profile's region. **Running** → builds the `vless://…` share URL (public IP + the profile's Xray credentials + common params from `config.SNI`/`config.XRAY_PORT`/…) and returns it as `text/plain`. **Not running / absent** → `404`. **Never boots the VM** — so a routine subscription refresh can't wake (and bill) a stopped instance. |
+| `GET /<pin>` | **Subscription / plain-URL endpoint.** Resolves the `Name=xray` VM in the profile's region. **Running** → builds the `vless://…` share URL (public IP + the profile's Xray credentials + SNI + common params from `config.XRAY_PORT`/…) and returns it as `text/plain`. **Not running / absent** → `404`. **Never boots the VM** — so a routine subscription refresh can't wake (and bill) a stopped instance. |
 | `GET /<pin>/qr` | **QR page.** VM **running** → a self-contained HTML page with the share URL rendered as a scannable QR code (inline SVG, generated server-side). VM **not running** → an HTML page with a **Start** button: pressing it `POST`s to `/<pin>/boot`, then polls `GET /<pin>` until the VM is ready and reloads to show the QR. |
 | `POST /<pin>/boot` | **Boot a stopped VM.** Fires `StartInstances` (if the VM is stopped) and returns **immediately** (`202 {"state":"pending"}`) — it does *not* wait for the IP. The waiting/polling happens client-side on the QR page. A running VM returns `200 {"state":"running"}`. |
 
@@ -52,10 +52,10 @@ Booting is therefore **opt-in and interactive** (the QR page's button → `POST
 ### PINs → servers
 
 Each PIN maps to a full server profile (region, UUID, REALITY public key, short
-id, name) stored as a JSON value at key `pin:<PIN>` in the `XRAY_KV` namespace,
-populated by `scripts/xray.py new`. Keeping profiles in KV (rather than a
-committed `servers.py`) keeps the per-server Xray credentials out of the git
-repo. (None are provisioned right now.)
+id, SNI, name) stored as a JSON value at key `pin:<PIN>` in the `XRAY_KV`
+namespace, populated by `scripts/xray.py new`. Keeping profiles in KV (rather
+than a committed `servers.py`) keeps the per-server Xray credentials out of
+the git repo.
 
 > KV is not encrypted-secret storage — values are readable by anyone with
 > Cloudflare account access (the AWS keys are still kept as encrypted Worker
@@ -388,14 +388,21 @@ What it does (no SSH needed for setup):
   a **Debian 13 arm64 `t4g.micro`** whose cloud-init installs Xray, writes
   `config.json` (logs to `/var/log/xray`), and starts the service.
 - If KV is reachable: enforces a **unique display name**, then writes the client
-  profile (region / uuid / pbk / sid / name) to `pin:<PIN>`. If KV is down it
-  still provisions the VM and prints the profile + the `wrangler kv key put`
+  profile (region / uuid / pbk / sid / name / sni) to `pin:<PIN>`. If KV is down
+  it still provisions the VM and prints the profile + the `wrangler kv key put`
   command to add it later.
 
-`--pin` is optional (a random 5-digit PIN is generated). Server template /
-instance type / SNI etc. are constants near the top of the script — tune
-`render_xray_config()` to change the config (keep SNI/PORT/FLOW in sync with
-`src/config.py`).
+`--pin` is optional (a random 5-digit PIN is generated). The REALITY SNI
+(the "dest" the server proxies its TLS handshake to, and the value the
+client connects with) is picked **per region** from the `REGION_SNI` table
+near the top of `scripts/xray.py`, falling back to `DEFAULT_SNI` for regions
+not in the table; override it for one server with `--sni <hostname>`. It must
+be a real, reachable site that speaks TLS 1.3 — REALITY actually completes a
+handshake against it. `src/config.py` reads the chosen SNI back out of the
+KV profile (`profile["sni"]`), so there's no separate constant to keep in
+sync there. Server template / instance type / PORT / FLOW are still constants
+near the top of the script — tune `render_xray_config()` to change those
+(keep PORT/FLOW in sync with `src/config.py`).
 
 #### `status` / `start` / `stop` / `delete` — manage an existing server
 
@@ -436,15 +443,15 @@ uv run scripts/xray.py import --in servers.json             # upsert (writes + c
 
 ```json
 {
-  "2580": {"region":"us-west-2","name":"US","uuid":"<uuid>","pbk":"<pbk>","sid":"<sid>"},
-  "1470": {"region":"ap-northeast-1","name":"Tokyo","uuid":"<uuid>","pbk":"<pbk>","sid":"<sid>"}
+  "2580": {"region":"us-west-2","name":"US","uuid":"<uuid>","pbk":"<pbk>","sid":"<sid>","sni":"<sni>"},
+  "1470": {"region":"ap-northeast-1","name":"Tokyo","uuid":"<uuid>","pbk":"<pbk>","sid":"<sid>","sni":"<sni>"}
 }
 ```
 
 - `import` is an **upsert**: each PIN in the file is written (new ones added,
   existing ones overwritten). PINs already in KV but **absent from the file are
   left alone** unless you pass `--prune` (which deletes them). It validates that
-  every profile has `region`, `name`, `uuid`, `pbk`, `sid` before writing
+  every profile has `region`, `name`, `uuid`, `pbk`, `sid`, `sni` before writing
   anything, and `--dry-run` shows the add/update/prune plan without touching KV.
 - `servers.json` contains per-server UUIDs — treat it like a secret (don't
   commit it; it's covered by `.secrets`/`*.pem`-style hygiene, add it to
@@ -458,11 +465,11 @@ To give a server a second user with its own PIN:
    `/usr/local/etc/xray/config.json` (same `flow`), then
    `sudo systemctl restart xray`. (SSH in with the region's EC2 key pair.)
 3. **In KV**, add a new entry via export/import: copy the server's existing
-   profile to a new PIN, keeping the same `region`/`pbk`/`sid`, and set the new
-   `uuid` (and a distinct `name` — names must be unique):
+   profile to a new PIN, keeping the same `region`/`pbk`/`sid`/`sni`, and set
+   the new `uuid` (and a distinct `name` — names must be unique):
 
    ```jsonc
-   "73218": {"region":"us-west-2","name":"US-alice","uuid":"<new-uuid>","pbk":"<same-pbk>","sid":"<same-sid>"}
+   "73218": {"region":"us-west-2","name":"US-alice","uuid":"<new-uuid>","pbk":"<same-pbk>","sid":"<same-sid>","sni":"<same-sni>"}
    ```
 
    Then `uv run scripts/xray.py import --in servers.json`. Both PINs now point at
@@ -476,18 +483,32 @@ To give a server a second user with its own PIN:
 
 ```bash
 uv run pywrangler kv key put --binding XRAY_KV --remote pin:2580 \
-  '{"region":"us-west-2","name":"US","uuid":"...","pbk":"...","sid":"..."}'
+  '{"region":"us-west-2","name":"US","uuid":"...","pbk":"...","sid":"...","sni":"..."}'
 # inspect / remove:
 uv run pywrangler kv key list --binding XRAY_KV --remote
 uv run pywrangler kv key get  --binding XRAY_KV --remote pin:2580
 uv run pywrangler kv key delete --binding XRAY_KV --remote pin:2580
 ```
 
-### Change the common Xray params (sni / fingerprint / port)
+### Change the common Xray params (fingerprint / port)
 
-Edit `SNI`, `FINGERPRINT`, or `XRAY_PORT` in `src/config.py` (the per-server
-`pbk` / `sid` / `name` live in the `XRAY_KV` namespace). Then `uv run pywrangler
-deploy`. The generated URL updates immediately.
+Edit `FINGERPRINT` or `XRAY_PORT` in `src/config.py` (the per-server `pbk` /
+`sid` / `sni` / `name` live in the `XRAY_KV` namespace). Then `uv run
+pywrangler deploy`. The generated URL updates immediately.
+
+### Change a server's SNI (REALITY dest)
+
+SNI is per-region, not a shared constant (see "`new` — provision a server"
+above). To change an existing server's SNI:
+
+1. **On the VM**, edit the REALITY `dest`/`serverNames` in
+   `/usr/local/etc/xray/config.json` to the new hostname, then
+   `sudo systemctl restart xray`. (SSH in with the region's EC2 key pair.)
+2. **In KV**, update the profile's `sni` field via export/import (or
+   `wrangler kv key put`, replacing the whole JSON value) to match.
+
+Both sides must agree, same as `pbk`/`sid`/`uuid` — the Worker never touches
+the VM's `config.json` directly.
 
 ### Rotate AWS credentials
 

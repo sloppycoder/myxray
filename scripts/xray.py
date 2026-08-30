@@ -35,8 +35,9 @@ Run with uv:
     uv run scripts/xray.py stop   --name US             # needs KV
     uv run scripts/xray.py delete --region us-west-2 --yes
 
-NOTE: tune render_xray_config() if your server template differs. The REALITY /
-VLESS params below (SNI, PORT, FLOW) MUST match src/config.py.
+NOTE: tune render_xray_config() if your server template differs. PORT and FLOW
+below MUST match src/config.py. SNI is per-region (REGION_SNI below), carried
+in the KV profile, and read from there by src/config.py — no constant to sync.
 """
 
 from __future__ import annotations
@@ -75,7 +76,7 @@ WRANGLER = ["uv", "run", "pywrangler"]
 
 # Keys every client profile must carry (region for the VM lookup; the rest build
 # the vless:// URL in src/config.py). Used to validate `import`.
-REQUIRED_PROFILE_KEYS = ("region", "name", "uuid", "pbk", "sid")
+REQUIRED_PROFILE_KEYS = ("region", "name", "uuid", "pbk", "sid", "sni")
 
 # Debian's official AWS account that publishes the Debian AMIs.
 DEBIAN_OWNER = "136693071363"
@@ -95,10 +96,11 @@ ARCH = "arm64"  # arm64 -> t4g.micro (cheapest); x86_64 -> t3.micro
 INSTANCE_TYPE = "t4g.micro"
 SG_NAME = "xray-sg"  # AWS forbids security-group names starting with "sg-"
 
-# REALITY / VLESS params baked into the server config. These MUST match the
-# client-side values in src/config.py (SNI, XRAY_PORT) and the "flow" in
-# build_share_url() there, or the generated share URL won't connect.
-SNI = "www.lovelive-anime.jp"
+# REALITY / VLESS params baked into the server config. PORT and FLOW MUST match
+# the client-side values in src/config.py (XRAY_PORT) and build_share_url()
+# there, or the generated share URL won't connect. SNI is per-region — see
+# REGION_SNI below — and is carried in the KV profile, not matched by a
+# constant.
 PORT = 443
 FLOW = "xtls-rprx-vision"
 
@@ -113,6 +115,17 @@ CITY_REGIONS = {
     "los_angeles": "us-west-1",
     "hong_kong": "ap-east-1",
 }
+
+# REALITY needs a real, reachable TLS 1.3 site to proxy the handshake to (the
+# "dest"); picking one that a client in the server's region would plausibly
+# visit anyway makes the traffic pattern less conspicuous. Keyed by AWS region
+# (not city alias) so it applies regardless of how --region was spelled.
+# Regions absent here fall back to DEFAULT_SNI. Override per-server with --sni.
+REGION_SNI = {
+    "ap-northeast-1": "www.lovelive-anime.jp",  # Tokyo
+    "ap-southeast-1": "www.straitstimes.com",  # Singapore
+}
+DEFAULT_SNI = "www.lovelive-anime.jp"
 
 
 def log(msg: str) -> None:
@@ -587,7 +600,7 @@ def _print_new_summary(
 ) -> None:
     print("\n" + "=" * 76)
     print(f"DONE — instance {iid} launched at {ip}  (pin {pin}, {args.name}, {region}).")
-    print(f"  uuid={profile['uuid']}")
+    print(f"  uuid={profile['uuid']}  sni={profile['sni']}")
     print(f"  pbk={profile['pbk']}  sid={profile['sid']}")
     if kv_ok:
         print("\nNEXT STEPS: profile is in KV (no redeploy). Verify once Xray is up")
@@ -605,6 +618,7 @@ def _print_new_summary(
 
 def cmd_new(args) -> None:
     region = apply_city_alias(args.region)
+    sni = args.sni or REGION_SNI.get(region, DEFAULT_SNI)
     ec2 = connect_aws(region)
 
     log(f"region {region}: checking for an existing VM tagged Name={XRAY_NAME_TAG} ...")
@@ -631,8 +645,8 @@ def cmd_new(args) -> None:
     if args.dry_run:
         log("[dry-run] would launch:")
         print(
-            f"    pin={pin} name={args.name} ami={ami} type={INSTANCE_TYPE} key={key_name} "
-            f"subnet={subnet_id} sg={sg_id} tag Name={XRAY_NAME_TAG}"
+            f"    pin={pin} name={args.name} sni={sni} ami={ami} type={INSTANCE_TYPE} "
+            f"key={key_name} subnet={subnet_id} sg={sg_id} tag Name={XRAY_NAME_TAG}"
         )
         if not kv_ok:
             log("[dry-run] KV unreachable — no profile would be written.")
@@ -645,7 +659,7 @@ def cmd_new(args) -> None:
     uuid = str(uuidlib.uuid4())
     private_key, public_key = gen_reality_keypair()
     short_id = secrets.token_hex(8)
-    config = render_xray_config(uuid, private_key, short_id, SNI, PORT, FLOW)
+    config = render_xray_config(uuid, private_key, short_id, sni, PORT, FLOW)
     user_data = build_user_data(config)
 
     log("launching instance ...")
@@ -689,27 +703,13 @@ def cmd_new(args) -> None:
         "uuid": uuid,
         "pbk": public_key,
         "sid": short_id,
+        "sni": sni,
     }
     if kv_ok:
         kv_put_profile(pin, profile)
         log(f"wrote KV {KV_KEY_PREFIX}{pin} (binding {KV_BINDING}) — pin {pin} -> {args.name}")
 
-    print("\n" + "=" * 76)
-    print(f"DONE — instance {iid} launched at {ip}  (pin {pin}, {args.name}, {region}).")
-    print(f"  uuid={uuid}")
-    print(f"  pbk={public_key}  sid={short_id}")
-    if kv_ok:
-        print("\nNEXT STEPS: profile is in KV (no redeploy). Verify once Xray is up")
-        print("  (~1-2 min after boot; allow a few s for KV to propagate):")
-        print(f"       curl '{client_url(pin)}'                # subscription URL")
-        print(f"       open '{qr_url(pin)}'   # QR page (scan from the client)")
-    else:
-        print("\nNEXT STEPS: KV was UNREACHABLE — no client profile was written, so the")
-        print("  Worker can't serve this server yet. Add the profile when you have")
-        print("  Cloudflare access:")
-        print(f"       uv run pywrangler kv key put --binding {KV_BINDING} --remote \\")
-        print(f"         {KV_KEY_PREFIX}{pin} '{json.dumps(profile)}'")
-    print("=" * 76)
+    _print_new_summary(kv_ok, pin, args, iid, ip, region, profile)
 
 
 def cmd_status(args) -> None:
@@ -1006,6 +1006,12 @@ def main() -> None:
         "--ssh-cidr",
         default="0.0.0.0/0",
         help="CIDR allowed to SSH on port 22 (default: 0.0.0.0/0 = anywhere)",
+    )
+    sp.add_argument(
+        "--sni",
+        default=None,
+        help="REALITY dest/SNI hostname (default: REGION_SNI's entry for the "
+        f"region, else {DEFAULT_SNI!r}). Must be a real, reachable TLS 1.3 site.",
     )
     sp.add_argument("--dry-run", action="store_true", help="checks only; no mutations")
     sp.add_argument("--yes", action="store_true", help="skip the launch confirmation")

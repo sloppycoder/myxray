@@ -1,11 +1,12 @@
 """Static configuration for the myxray worker.
 
 Each PIN maps to a complete server profile: the AWS region to find the VM in,
-the Xray user UUID, the server's REALITY public key + short id, and the display
-name shown in the client. Those per-server profiles live in the XRAY_KV
-namespace (one JSON value per "pin:<PIN>" key), managed by
+the Xray user UUID, the server's REALITY public key + short id + SNI, and the
+display name shown in the client. Those per-server profiles live in the
+XRAY_KV namespace (one JSON value per "pin:<PIN>" key), managed by
 scripts/xray.py; entry.py reads them. The connection parameters
-common to every server live in build_share_url() below.
+common to every server (i.e. NOT region-specific — see scripts/xray.py's
+REGION_SNI for the per-region REALITY SNI) live in build_share_url() below.
 """
 
 from urllib.parse import quote, urlencode
@@ -14,7 +15,6 @@ from urllib.parse import quote, urlencode
 # Xray (VLESS + REALITY) parameters common to every server                     #
 # --------------------------------------------------------------------------- #
 XRAY_PORT = 443
-SNI = "www.lovelive-anime.jp"
 FINGERPRINT = "chrome"
 
 
@@ -28,7 +28,7 @@ def build_share_url(profile: dict, ip: str) -> str:
         "encryption": "none",
         "flow": "xtls-rprx-vision",
         "security": "reality",
-        "sni": SNI,
+        "sni": profile["sni"],
         "fp": FINGERPRINT,
         "pbk": profile["pbk"],
         "sid": profile["sid"],
