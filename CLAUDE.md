@@ -114,12 +114,11 @@ myxray/
 ## Prerequisites
 
 - [`uv`](https://docs.astral.sh/uv/) installed.
-- **Node 22 LTS** (or 20). `pywrangler`/Pyodide require it; **Node 23+ breaks the
-  build** with `node: bad option: --experimental-wasm-stack-switching`. Install
+- **Node 24 LTS**. `pywrangler dev` was verified on 24.24.0 (2026-12-24). Install
   and pin it with Homebrew:
   ```bash
-  brew install node@22 && brew link --overwrite node@22
-  node --version            # must print v22.x
+  brew install node@24 && brew link --overwrite node@24 && brew pin node@24
+  node --version            # must print v24.x
   ```
 - A Cloudflare account (`pywrangler` will prompt you to log in on first deploy).
 - AWS IAM credentials able to describe EC2 + VPC and start/stop/terminate/run
@@ -201,15 +200,14 @@ into `.secrets`, then `secret bulk` it as above.
 
 ## Deploy
 
-> **Requires Node 22** active (Node 23+ breaks the Pyodide build). Check with
-> `node --version`; if it's not v22.x:
-> `brew install node@22 && brew link --overwrite node@22`.
+> **Use Node 24** (see Prerequisites). Check with `node --version`; if it's not
+> v24.x: `brew install node@24 && brew link --overwrite node@24`.
 
 First-time deploy:
 
 ```bash
 # 0. confirm the toolchain
-node --version                          # v22.x (or v20.x)
+node --version                          # v24.x
 
 # 1. configure src/config.py + .secrets   (see "Configure before first deploy")
 
@@ -240,7 +238,7 @@ a build without publishing with `uv run pywrangler deploy --dry-run`.
 ## Commands
 
 ```bash
-# Run locally (http://localhost:8787) with hot reload  (also needs Node 22)
+# Run locally (http://localhost:8787) with hot reload  (also uses Node 24)
 uv run pywrangler dev
 
 # Try it
@@ -313,11 +311,11 @@ It then answers at `https://xsubs.vino9.net/2580`.
 ## Common tasks (runbook)
 
 Step-by-step for the things you'll actually do. All commands run from the repo
-root. Deploys need **Node 22** on `PATH` (Node 23+ breaks the Pyodide build):
+root. Deploys use **Node 24** on `PATH`:
 
 ```bash
-node --version            # must be v22.x (or v20.x); if not:
-brew install node@22 && brew link --overwrite node@22
+node --version            # must be v24.x; if not:
+brew install node@24 && brew link --overwrite node@24
 ```
 
 ### Deploy / redeploy after a code or config change
